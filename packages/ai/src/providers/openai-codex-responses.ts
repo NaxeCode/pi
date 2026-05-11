@@ -63,6 +63,23 @@ const CODEX_RESPONSE_STATUSES = new Set<CodexResponseStatus>([
 	"in_progress",
 ]);
 
+function resolveHostedWebSearchTool(model: Model<"openai-codex-responses">): OpenAITool | undefined {
+	const configured =
+		(typeof process !== "undefined" && (process.env.PI_OPENAI_WEB_SEARCH || process.env.PI_WEB_SEARCH)) ||
+		(model.provider === "openai-codex" ? "live" : "disabled");
+	const mode = String(configured).toLowerCase();
+
+	if (mode === "0" || mode === "false" || mode === "off" || mode === "disabled" || mode === "none") {
+		return undefined;
+	}
+	if (mode !== "live" && mode !== "cached" && mode !== "true" && mode !== "1" && mode !== "on") {
+		return undefined;
+	}
+
+	// Mirrors OpenAI Codex CLI: `external_web_access: true` is live web; false is cached search.
+	return { type: "web_search", external_web_access: mode !== "cached" } as OpenAITool;
+}
+
 // ============================================================================
 // Types
 // ============================================================================
@@ -369,8 +386,14 @@ function buildRequestBody(
 		body.service_tier = options.serviceTier;
 	}
 
-	if (context.tools && context.tools.length > 0) {
-		body.tools = convertResponsesTools(context.tools, { strict: null });
+	const tools =
+		context.tools && context.tools.length > 0 ? convertResponsesTools(context.tools, { strict: null }) : [];
+	const hostedWebSearchTool = resolveHostedWebSearchTool(model);
+	if (hostedWebSearchTool) {
+		tools.push(hostedWebSearchTool);
+	}
+	if (tools.length > 0) {
+		body.tools = tools;
 	}
 
 	if (options?.reasoningEffort !== undefined) {
